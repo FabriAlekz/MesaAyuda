@@ -30,6 +30,8 @@ const ff = (args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args
 const input = ['-framerate', String(FPS), '-i', join(frames, '%05d.png')];
 ff([...input, '-c:v', 'libx264', '-crf', '20', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(dir, 'demo.mp4')]);
 // El GIF va en el README: 720 px y 10 fps lo dejan cerca de 9 MB.
-ff([...input, '-vf', 'fps=10,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle', join(dir, 'demo.gif')]);
+// Empieza en el segundo 1.3, con la portada visible, porque GitHub muestra el primer cuadro mientras el GIF está en pausa.
+const gifInput = ['-framerate', String(FPS), '-start_number', String(Math.round(1.3 * FPS)), '-i', join(frames, '%05d.png')];
+ff([...gifInput, '-vf', 'fps=10,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle', join(dir, 'demo.gif')]);
 rmSync(frames, { recursive: true, force: true });
 console.log('listo: demo.mp4 y demo.gif');
