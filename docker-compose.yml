@@ -1,0 +1,32 @@
+# Levanta SQL Server, la API y el frontend: docker compose up --build
+# Luego abrir http://localhost:8080
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "MesaAyuda_Dev123"   # solo para desarrollo local
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: src/MesaAyuda.Api/Dockerfile
+    environment:
+      ConnectionStrings__Default: "Server=db;Database=MesaAyuda;User Id=sa;Password=MesaAyuda_Dev123;TrustServerCertificate=True"
+      Database__InicializarAlArrancar: "true"
+      Database__DatosDemo: "true"
+      Swagger__Habilitado: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
