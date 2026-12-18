@@ -151,6 +151,17 @@ public class TicketEndpointsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task JSON_malformado_devuelve_400_y_no_500()
+    {
+        var client = await _factory.ClientAsync("usuario@demo.pe");
+        var body = new StringContent("{ \"titulo\": ", System.Text.Encoding.UTF8, "application/json");
+
+        var response = await client.PostAsync("/api/tickets", body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Health_check_responde_Healthy()
     {
         var response = await _factory.CreateClient().GetStringAsync("/health");

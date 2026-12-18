@@ -19,6 +19,7 @@ public sealed class ProblemExceptionHandler(ILogger<ProblemExceptionHandler> log
             DomainException => (422, "Regla de negocio"),
             NotFoundException => (404, "No encontrado"),
             ForbiddenException => (403, "Prohibido"),
+            BadHttpRequestException bad => (bad.StatusCode, "Solicitud inválida"),
             _ => (500, "Error interno")
         };
         if (status == 500) logger.LogError(exception, "Error no controlado");
@@ -27,7 +28,10 @@ public sealed class ProblemExceptionHandler(ILogger<ProblemExceptionHandler> log
         {
             Status = status,
             Title = title,
-            Detail = status == 500 ? "Ocurrió un error inesperado." : exception is ValidationException ? "Revise los campos indicados." : exception.Message,
+            Detail = status == 500 ? "Ocurrió un error inesperado."
+                : exception is ValidationException ? "Revise los campos indicados."
+                : exception is BadHttpRequestException ? "El cuerpo de la solicitud no es un JSON válido."
+                : exception.Message,
             Instance = http.Request.Path,
         };
         if (exception is ValidationException ve)
