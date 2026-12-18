@@ -485,3 +485,7 @@ $RECYCLE.BIN/
 web/node_modules/
 web/dist/
 *.db
+
+# Video de demostración
+docs/video/node_modules/
+docs/video/frames/

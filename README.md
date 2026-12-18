@@ -1,84 +1,104 @@
-# MesaAyuda: mesa de ayuda con control de SLA
+# MesaAyuda
 
-Sistema de tickets de soporte TI. Cada ticket tiene un **plazo de atención (SLA)** según su prioridad. Un servicio en segundo plano **escala automáticamente** los tickets vencidos, y un **dashboard** muestra el cumplimiento en tiempo real.
+Mesa de ayuda para el área de TI. Los usuarios reportan problemas, los agentes los atienden y cada ticket tiene un plazo de resolución (SLA) que depende de su prioridad. Si un plazo vence, un servicio en segundo plano escala el ticket al supervisor. La API está hecha en .NET 8 y el frontend en React con TypeScript.
 
-![Dashboard](docs/dashboard.jpg)
+![Recorrido animado por MesaAyuda](docs/demo.gif)
 
-## Funcionalidades
+[Ver el recorrido en MP4](docs/demo.mp4) (32 segundos, sin audio).
+
+## Qué hace
+
+Un usuario crea un ticket y elige la prioridad. El plazo sale de ahí: 4 horas para una crítica, 8 para una alta, 24 para una media y 72 para una baja. Los agentes ven la cola ordenada por vencimiento, con un semáforo que pasa a ámbar cuando se consume el 75 % del plazo y a rojo cuando vence. Un agente toma el ticket, conversa con el usuario y deja notas internas que el usuario nunca ve. El supervisor reparte el trabajo y sigue los indicadores en el dashboard.
 
 | Rol | Puede |
-|-----|-------|
-| **Solicitante** | Crear tickets, ver **solo los suyos**, conversar con soporte |
-| **Agente** | Ver la cola ordenada por vencimiento, tomar tickets, cambiar estado, dejar **notas internas** |
-| **Supervisor** | Todo lo anterior, además de **asignar** tickets a agentes y ver el dashboard de KPIs |
+|---|---|
+| Solicitante | Crear tickets, ver solo los suyos y responder en ellos |
+| Agente | Ver la cola, tomar tickets, cambiar su estado y dejar notas internas |
+| Supervisor | Lo mismo que un agente, además de asignar tickets y ver el dashboard |
 
-- **SLA por prioridad**: Crítica 4 h, Alta 8 h, Media 24 h, Baja 72 h. Semáforo *En plazo / En riesgo (≥75 %) / Vencido*.
-- **Máquina de estados** validada en el dominio: `Abierto → EnProgreso ⇄ EnEspera → Resuelto → Cerrado`, con reapertura.
-- **Escalamiento automático**: un `BackgroundService` con `PeriodicTimer` marca los tickets vencidos.
-- **Métricas**: cumplimiento SLA, tiempo de resolución, tiempo de primera respuesta, carga por agente y tendencia de 14 días.
-- **Notas internas**: el solicitante nunca las recibe. El filtrado lo hace la API, no la interfaz.
+Un ticket sigue estos estados: `Abierto → EnProgreso ⇄ EnEspera → Resuelto → Cerrado`. Un ticket resuelto se puede reabrir. Las transiciones las valida el dominio, así que la API rechaza, por ejemplo, cerrar un ticket que nadie atendió.
 
-![Tickets](docs/tickets.jpg)
+| Cola de tickets | Conversación con nota interna |
+|---|---|
+| ![Lista de tickets con semáforo SLA](docs/video/shots/ma-tickets.png) | ![Detalle de un ticket](docs/video/shots/ma-detail.png) |
 
-## Stack
+## Tecnologías
 
-| Capa | Tecnología |
-|------|-----------|
-| API | .NET 8, **Minimal APIs** organizadas en *vertical slices*, EF Core 8, FluentValidation, JWT |
-| Base de datos | SQL Server (migraciones) · SQLite (pruebas) |
-| Frontend | React 19 + TypeScript, Vite, TanStack Query, React Router, Recharts |
-| Calidad | xUnit, FluentAssertions, `WebApplicationFactory`, `FakeTimeProvider` |
-| DevOps | Docker multi-stage, docker-compose, GitHub Actions, health checks |
+| Parte | Cómo está hecha |
+|---|---|
+| API | .NET 8 con Minimal APIs organizadas por casos de uso (vertical slices), EF Core 8, FluentValidation y JWT |
+| Base de datos | SQL Server con migraciones. Las pruebas usan SQLite en memoria |
+| Tareas en segundo plano | Un `BackgroundService` con `PeriodicTimer` revisa los tickets vencidos cada minuto |
+| Frontend | React 19 con TypeScript, Vite, TanStack Query, React Router y Recharts |
+| Pruebas | 25 pruebas con xUnit y FluentAssertions, incluidas pruebas de integración con `WebApplicationFactory` y `FakeTimeProvider` |
+| Despliegue | Dockerfile multi-stage, `docker-compose` con SQL Server, health checks y GitHub Actions |
 
-## Arquitectura: vertical slices
+## Organización del código
 
-Cada caso de uso vive en un solo archivo, con su request, su validador y su endpoint. Así, agregar una funcionalidad no obliga a tocar cinco capas.
+Cada caso de uso vive en un archivo con su request, su validador y su endpoint. Para agregar una función nueva casi siempre basta con crear un archivo en `Features`.
 
 ```
 src/MesaAyuda.Api/
-├── Domain/          Entidades y reglas: Ticket, SlaPolicy, transiciones
-├── Data/            DbContext, migraciones, datos demo
-├── Common/          JWT, ProblemDetails, registro automático de endpoints
+├── Domain/          Entidades y reglas: Ticket, SlaPolicy, transiciones de estado
+├── Data/            DbContext, migraciones y datos de ejemplo
+├── Common/          JWT, manejo de errores y registro automático de endpoints
 ├── Features/
 │   ├── Auth/Login.cs
-│   ├── Tickets/     CreateTicket, ListTickets, GetTicket, UpdateTicket (assign/take/status/comments)
+│   ├── Tickets/     CreateTicket, ListTickets, GetTicket, UpdateTicket (assign, take, status, comments)
 │   └── Dashboard/GetKpis.cs
-└── Sla/SlaMonitor.cs   BackgroundService de escalamiento
+└── Sla/SlaMonitor.cs   Servicio que escala los tickets vencidos
 ```
 
-Decisiones destacadas:
+## Decisiones técnicas
 
-- **`TimeProvider` inyectado**: toda la lógica de SLA depende del reloj. En las pruebas se usa `FakeTimeProvider` para "adelantar" 5 horas y verificar el escalamiento sin esperar.
-- **Reglas en el dominio**: `Ticket` protege sus invariantes (no se puede cerrar un ticket abierto, ni iniciar sin agente). Los endpoints solo orquestan.
-- **Errores RFC 7807**: validación → 400 con errores por campo, regla de negocio → 422, sin permiso → 403, no encontrado → 404.
-- **Privacidad por diseño**: el ticket de otro usuario responde 404, no 403, para no revelar que existe.
-- **Endpoints autodescubiertos**: cada slice implementa `IEndpoint` y se registra por reflexión.
+- Todo cálculo de SLA recibe la hora de un `TimeProvider` inyectado. En las pruebas se usa `FakeTimeProvider`, que adelanta el reloj cinco horas para comprobar el escalamiento sin esperar.
+- La entidad `Ticket` controla sus propias reglas: no deja iniciar la atención sin agente ni cerrar un ticket abierto. Los endpoints cargan datos, llaman al dominio y guardan.
+- Los errores salen en formato ProblemDetails (RFC 7807): 400 si los datos no pasan la validación o el JSON está mal formado, 422 si se rompe una regla de negocio, 403 si el rol no alcanza y 404 si el recurso no existe.
+- Pedir el ticket de otro usuario devuelve 404 y no 403. Así la API no confirma que ese ticket existe.
+- Las notas internas se filtran en la API. El navegador del solicitante nunca las recibe.
+- Cada endpoint implementa `IEndpoint` y se registra por reflexión al arrancar.
 
-## Ejecutar en local
+## Cómo ejecutarlo
 
-Requisitos: .NET SDK 9 o superior (el proyecto apunta a net8.0), Node 20+ y SQL Server LocalDB, o Docker.
+Necesitas .NET SDK 8 o superior, Node.js 20 o superior y SQL Server (LocalDB viene con Visual Studio). Con Docker no hace falta nada más.
+
+### Con Visual Studio 2022
+
+1. Abre `MesaAyuda.sln`.
+2. Marca `MesaAyuda.Api` como proyecto de inicio y elige el perfil `http`.
+3. Pulsa F5. La primera vez se crea la base de datos y se cargan 60 días de tickets de ejemplo. Swagger queda en `http://localhost:5090/swagger`.
+
+### Desde la terminal
 
 ```bash
-# API: crea la BD, aplica migraciones y carga 60 días de datos demo
-dotnet run --project src/MesaAyuda.Api --launch-profile http   # http://localhost:5090/swagger
-
-# Frontend (en otra terminal)
-cd web && npm install && npm run dev                            # http://localhost:5173
+dotnet run --project src/MesaAyuda.Api --launch-profile http
 ```
 
-Con Docker (SQL Server + API + frontend con nginx):
+En otra terminal, el frontend:
+
+```bash
+cd web
+npm install
+npm run dev      # http://localhost:5173
+```
+
+### Con Docker
+
+Levanta SQL Server, la API y el frontend servido con nginx:
 
 ```bash
 docker compose up --build     # http://localhost:8080
 ```
 
-### Usuarios demo (contraseña `Demo123!`)
+### Usuarios de prueba
+
+Todos usan la contraseña `Demo123!`.
 
 | Correo | Rol |
-|--------|-----|
-| supervisor@demo.pe | Supervisor |
-| agente1@demo.pe | Agente |
-| usuario@demo.pe | Solicitante |
+|---|---|
+| `supervisor@demo.pe` | Supervisor |
+| `agente1@demo.pe` | Agente |
+| `usuario@demo.pe` | Solicitante |
 
 ## Pruebas
 
@@ -86,21 +106,24 @@ docker compose up --build     # http://localhost:8080
 dotnet test
 ```
 
-24 pruebas en total:
+En Visual Studio también se ejecutan desde Prueba > Explorador de pruebas.
 
-- **Unitarias de dominio**: cálculo de vencimiento por prioridad, transiciones válidas e inválidas, primera respuesta, escalamiento.
-- **Integración de punta a punta**: la API completa en memoria con SQLite. Cubren autenticación, aislamiento entre solicitantes, autorización por rol, el flujo completo (tomar, comentar, resolver), notas internas ocultas, escalamiento con reloj simulado, KPIs y health check.
+Las pruebas de dominio revisan el vencimiento según la prioridad, las transiciones permitidas y prohibidas, el registro de la primera respuesta y el escalamiento. Las de integración levantan la API completa en memoria con SQLite. Prueban el inicio de sesión, que un solicitante no vea tickets ajenos y los permisos por rol. También recorren el flujo completo de tomar, comentar y resolver, verifican que las notas internas queden ocultas y que el escalamiento funcione con el reloj simulado. Por último revisan los indicadores, el health check y la respuesta ante un JSON mal formado.
 
 ## Endpoints principales
 
 | Método | Ruta | Acceso |
-|--------|------|--------|
-| POST | `/api/auth/login` | público |
-| GET/POST | `/api/tickets` | autenticado (`?vista=activos\|mios\|sinAsignar\|vencidos\|todos`) |
-| GET | `/api/tickets/{id}` | dueño o staff |
-| POST | `/api/tickets/{id}/take` | agente o supervisor |
-| POST | `/api/tickets/{id}/assign` | supervisor |
-| POST | `/api/tickets/{id}/status` | agente asignado o supervisor |
-| POST | `/api/tickets/{id}/comments` | dueño o staff |
-| GET | `/api/dashboard/kpis` | agente o supervisor |
-| GET | `/health` | público |
+|---|---|---|
+| POST | `/api/auth/login` | Público |
+| GET / POST | `/api/tickets` | Autenticado (`?vista=activos\|mios\|sinAsignar\|vencidos\|todos`) |
+| GET | `/api/tickets/{id}` | Dueño del ticket o staff |
+| POST | `/api/tickets/{id}/take` | Agente o supervisor |
+| POST | `/api/tickets/{id}/assign` | Supervisor |
+| POST | `/api/tickets/{id}/status` | Agente asignado o supervisor |
+| POST | `/api/tickets/{id}/comments` | Dueño del ticket o staff |
+| GET | `/api/dashboard/kpis` | Agente o supervisor |
+| GET | `/health` | Público |
+
+## Sobre el video
+
+El recorrido animado se genera con código a partir de capturas reales de la aplicación. En `docs/video` están la página que dibuja cada cuadro, el guion de escenas y el script que graba los cuadros con Playwright y arma el MP4 y el GIF con ffmpeg. Las instrucciones para regenerarlo están en [docs/video/README.md](docs/video/README.md).

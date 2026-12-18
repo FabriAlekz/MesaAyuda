@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>film</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; background: #060a16; }
+  body { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; color: #fff; }
+  #stage { position: absolute; inset: 0; perspective: 1500px; perspective-origin: 50% 42%; overflow: hidden; }
+  .bg { position: absolute; inset: 0; }
+  .floor { position: absolute; left: -60%; width: 220%; height: 1100px; top: 470px; transform-origin: 50% 0;
+    transform: rotateX(80deg);
+    background-image: linear-gradient(var(--grid) 1.5px, transparent 1.5px), linear-gradient(90deg, var(--grid) 1.5px, transparent 1.5px);
+    background-size: 90px 90px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 65%); }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .win { width: 900px; border-radius: 12px; overflow: hidden; background: #fff; transform-origin: 450px 284px;
+    box-shadow: 0 50px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.10);
+    -webkit-box-reflect: below 10px linear-gradient(transparent 72%, rgba(255,255,255,.14)); }
+  .bar { height: 30px; background: #1b2232; display: flex; align-items: center; gap: 7px; padding: 0 12px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .url { margin-left: 16px; flex: 0 0 340px; background: #0f1522; color: #8b95a8; font-size: 12px; padding: 3px 12px; border-radius: 6px; }
+  .win img { display: block; width: 900px; height: 537.5px; }
+  .hl { position: absolute; border: 3px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 9999px rgba(6,10,22,.35), 0 0 28px var(--accent); }
+  .cursor { position: absolute; width: 22px; height: 22px; }
+  .ring { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 3px solid var(--accent); }
+  .cap { width: 340px; }
+  .cap .num { font-size: 15px; font-weight: 700; letter-spacing: .22em; color: var(--accent); }
+  .cap h2 { font-size: 36px; line-height: 1.12; font-weight: 700; margin: 10px 0 14px; }
+  .cap p { font-size: 18px; line-height: 1.45; color: #c3cbe0; }
+  .chip { padding: 10px 20px; border-radius: 999px; background: rgba(10,14,28,.88); border: 1px solid var(--accent); font-size: 20px; font-weight: 600; white-space: nowrap; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .title h1 { text-shadow: 0 8px 40px rgba(0,0,0,.7); font-size: 92px; font-weight: 800; letter-spacing: -.02em; }
+  .title h1 span { color: var(--accent); }
+  .title p { text-shadow: 0 4px 20px rgba(0,0,0,.9); font-size: 24px; color: #c3cbe0; margin-top: 6px; }
+  .card { width: 430px; border-radius: 14px; background: #0d1324; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 40px 80px rgba(0,0,0,.6); }
+  .code { padding: 18px 20px; font: 13px/1.6 Consolas, monospace; color: #c9d1e3; white-space: pre; }
+  .code .t { color: #7dd3fc; } .code .a { color: #fca5a5; } .code .v { color: #fde68a; } .code .h { color: #8b95a8; }
+  .thumb { width: 420px; border-radius: 10px; overflow: hidden; box-shadow: 0 30px 60px rgba(0,0,0,.55); background: #fff; }
+  .thumb img { display: block; width: 420px; }
+  .badges { display: flex; gap: 10px; justify-content: center; width: 1280px; }
+  .badge { padding: 8px 16px; border-radius: 999px; font-size: 17px; font-weight: 600; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); }
+  .fade { position: absolute; inset: 0; background: #060a16; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage"><div class="bg"></div><div class="floor"></div></div>
+<div class="fade" id="fade"></div>
+<script src="config.js"></script>
+<script>
+const C = window.FILM;
+const R = document.documentElement.style;
+R.setProperty('--accent', C.accent); R.setProperty('--grid', C.grid);
+document.querySelector('.bg').style.background =
+  `radial-gradient(ellipse at 25% 15%, ${C.glow1} 0%, transparent 55%), radial-gradient(ellipse at 85% 95%, ${C.glow2} 0%, transparent 50%), #060a16`;
+
+const TITLE = 3.4, SCENE = C.sceneDur || 4.8, OUTRO = 4.6;
+const TOTAL = TITLE + SCENE * C.scenes.length + OUTRO;
+window.FILM_DURATION = TOTAL;
+const K = 0.625;                       // 1440px de captura -> 900px de ventana
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = (t) => { t = clamp(t); return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+const back = (t) => { t = clamp(t); const c = 1.7; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const range = (t, a, b) => clamp((t - a) / (b - a));
+const stage = document.getElementById('stage');
+const el = (html, cls = '') => { const d = document.createElement('div'); d.className = 'abs ' + cls; d.innerHTML = html; stage.appendChild(d); return d; };
+const pos = (img) => [img[0] * K, 30 + img[1] * K];   // coordenadas de la captura -> coordenadas de la ventana
+
+// ---------- Portada ----------
+const deck = C.cover.map((src) => el(`<img src="shots/${src}.png">`, 'thumb'));
+const title = el(`<h1>${C.title}</h1><p>${C.tagline}</p>`, 'title');
+title.style.width = '1280px'; title.style.textAlign = 'center';
+
+// ---------- Elementos especiales por escena ----------
+const EXTRAS = {
+  // Tarjeta con el XML UBL que sale del botón "Descargar XML"
+  xml: {
+    build(s) {
+      const c = el(`<div class="code">${s.xml}</div>`, 'card'); c.style.width = '575px';
+      return {
+        dimCaption: (u) => ease(range(u, s.cursor.t1 + .1, s.cursor.t1 + .6)),
+        hide: () => (c.style.opacity = 0),
+        update(u, D, sg) {
+          const a = back(range(u, s.cursor.t1 + .15, s.cursor.t1 + .95)), out = ease(range(u, D - .75, D - .25));
+          const x = sg === 1 ? 40 : 1280 - 40 - 575;
+          T(c, lerp(x + (sg === 1 ? 300 : -300), x, a), 150, lerp(-600, 60, a) - out * 800, sg * lerp(30, 12, a), 4, 1, clamp(a) * (1 - out));
+        },
+      };
+    },
+  },
+  // Ticket cuyo SLA se consume hasta vencer y se escala solo
+  sla: {
+    build(s) {
+      const c = el(`<div style="padding:22px 24px">
+          <div style="font-size:14px;color:#8b95a8;letter-spacing:.12em;font-weight:700">TICKET #190 · CRÍTICA</div>
+          <div style="font-size:22px;font-weight:700;margin:6px 0 16px">Servidor de correo caído</div>
+          <div style="display:flex;justify-content:space-between;font-size:15px;color:#c3cbe0;margin-bottom:8px"><span>Plazo SLA: 4 h</span><span class="sla-t">0:00 h</span></div>
+          <div style="height:12px;border-radius:6px;background:#1e2740;overflow:hidden"><div class="sla-f" style="height:100%;width:0"></div></div>
+          <div class="sla-b" style="margin-top:16px;display:inline-block;padding:7px 14px;border-radius:999px;background:#7f1d1d;color:#fecaca;font-weight:700;font-size:16px">⚑ Escalado al supervisor</div>
+        </div>`, 'card');
+      const toast = el(`<span style="color:#8b95a8">SlaMonitorService</span> · 1 ticket vencido escalado`, 'chip');
+      toast.style.fontSize = '16px';
+      const fill = c.querySelector('.sla-f'), tm = c.querySelector('.sla-t'), badge = c.querySelector('.sla-b');
+      return {
+        dimCaption: () => 0,
+        hide: () => { c.style.opacity = 0; toast.style.opacity = 0; },
+        update(u, D, sg) {
+          const a = ease(range(u, .9, 1.5)), out = ease(range(u, D - .75, D - .25));
+          const p = range(u, 1.4, 3.2);
+          fill.style.width = p * 100 + '%';
+          fill.style.background = p < .75 ? '#10b981' : p < 1 ? '#f59e0b' : '#ef4444';
+          const h = p * 4; tm.textContent = `${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} h`;
+          tm.style.color = p >= 1 ? '#fca5a5' : '#c3cbe0';
+          const bp = back(range(u, 3.25, 3.7));
+          badge.style.transform = `scale(${bp})`; badge.style.opacity = clamp(bp);
+          const x = sg === 1 ? 70 : 1280 - 70 - 430;
+          T(c, x, 400, lerp(-500, 40, a) - out * 900, sg * 14, 6, 1, a * (1 - out));
+          const ta = ease(range(u, 3.5, 3.9));
+          T(toast, 640 - toast.offsetWidth / 2 + sg * 140, 650 + (1 - ta) * 25, 0, 0, 0, 1, ta * (1 - out));
+        },
+      };
+    },
+  },
+};
+
+// ---------- Escenas ----------
+const scenes = C.scenes.map((s, i) => {
+  const win = el(`<div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="url">${s.url}</span></div><img src="shots/${s.img}.png">`, 'win');
+  let hl = null, cursor = null, ring = null, chip = null;
+  if (s.focus) {
+    hl = document.createElement('div'); hl.className = 'hl';
+    const [x, y] = pos([s.focus.x, s.focus.y]);
+    Object.assign(hl.style, { left: x - 6 + 'px', top: y - 6 + 'px', width: s.focus.w * K + 12 + 'px', height: s.focus.h * K + 12 + 'px' });
+    win.appendChild(hl);
+    chip = el(s.focus.label, 'chip');
+  }
+  if (s.cursor) {
+    cursor = document.createElement('div'); cursor.className = 'cursor';
+    cursor.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 2l7.5 19 2.6-7.6L21 10.9z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    ring = document.createElement('div'); ring.className = 'ring';
+    win.appendChild(ring); win.appendChild(cursor);
+  }
+  const cap = el(`<div class="num">PASO ${String(i + 1).padStart(2, '0')}</div><h2>${s.title}</h2><p>${s.text}</p>`, 'cap');
+  return { s, i, win, hl, cursor, ring, chip, cap, extra: s.extra ? EXTRAS[s.extra].build(s) : null };
+});
+
+// ---------- Cierre ----------
+const ring3d = C.ring.map((src) => el(`<img src="shots/${src}.png">`, 'thumb'));
+const outroTitle = el(`<h1>${C.title}</h1>`, 'title'); outroTitle.style.width = '1280px'; outroTitle.style.textAlign = 'center';
+const badges = el(C.badges.map((b) => `<span class="badge">${b}</span>`).join(''), 'badges');
+
+function T(e, x, y, z = 0, ry = 0, rx = 0, s = 1, o = 1) {
+  e.style.transform = `translate3d(${x}px,${y}px,${z}px) rotateY(${ry}deg) rotateX(${rx}deg) scale(${s})`;
+  e.style.opacity = o;
+}
+
+window.seek = function (t) {
+  document.querySelector('.floor').style.backgroundPosition = `0 ${t * 60}px`;
+  // Fundido de entrada/salida para que el GIF haga un bucle limpio
+  document.getElementById('fade').style.opacity = Math.max(1 - range(t, 0, .35), range(t, TOTAL - .45, TOTAL));
+
+  // Portada
+  {
+    const out = ease(range(t, TITLE - .8, TITLE));
+    const inn = ease(range(t, .1, 1.1));
+    T(title, 0, lerp(330, 265, inn) - out * 120, lerp(-500, 0, inn) - out * 300, 0, lerp(35, 0, inn), 1, inn * (1 - out));
+    deck.forEach((d, k) => {
+      const a = ease(range(t, .2 + k * .18, 1.3 + k * .18));
+      const x = 430 + (k - 1) * 300, y = 210 + Math.abs(k - 1) * 30;
+      T(d, x, lerp(y + 300, y, a) - out * 200, -500 - Math.abs(k - 1) * 220 - out * 900, (k - 1) * -28 + t * 3, 8, 1, a * .55 * (1 - out));
+    });
+  }
+
+  // Escenas
+  scenes.forEach(({ s, i, win, hl, cursor, ring, chip, cap, extra }) => {
+    const u = t - (TITLE + i * SCENE), D = SCENE;
+    if (u < -.55 || u > D + .2) { win.style.opacity = 0; cap.style.opacity = 0; if (chip) chip.style.opacity = 0; if (extra) extra.hide(); return; }
+    const sg = i % 2 === 0 ? 1 : -1;                 // 1: ventana a la derecha
+    const enter = ease(range(u, -.45, .5)), exit = ease(range(u, D - .7, D));
+    const cx0 = 640 + sg * 175, cy0 = 360, B = .84;
+    let ry = -sg * lerp(17, 11, u / D), rx = 5, sc = B;
+    let cx = cx0, cy = cy0 + Math.sin(u * 1.3) * 5, z = u * 12;
+    // zoom de enfoque
+    let zf = 0;
+    if (s.focus) {
+      zf = ease(range(u, s.focus.t0, s.focus.t0 + .7)) * (1 - ease(range(u, D - 1.35, D - .75)));
+      const [fx, fy] = pos([s.focus.x + s.focus.w / 2, s.focus.y + s.focus.h / 2]);
+      const Z = s.focus.zoom || 1.7, f = [fx - 450, fy - 284];
+      const target = s.focus.target || [640, 330];
+      cx = lerp(cx, target[0] - Z * f[0], zf); cy = lerp(cy, target[1] - Z * f[1], zf);
+      sc = lerp(sc, Z, zf); ry = lerp(ry, 0, zf); rx = lerp(rx, 0, zf);
+      hl.style.opacity = zf;
+      T(chip, 640 - chip.offsetWidth / 2, 640 + (1 - zf) * 30, 0, 0, 0, 1, zf);
+    }
+    cx += (1 - enter) * sg * 750 + exit * sg * 350;
+    z += -(1 - enter) * 1300 - exit * 1500;
+    ry += (1 - enter) * -sg * 45 - exit * sg * 30;
+    T(win, cx - 450, cy - 284, z, ry, rx, sc, Math.min(enter * 1.4, 1) * (1 - exit));
+
+    // texto
+    const ce = ease(range(u, .35, 1.1)), cxx = ease(range(u, D - .75, D - .3));
+    const capX = sg === 1 ? 60 : 1280 - 60 - 340;
+    const capO = ce * (1 - cxx) * (1 - zf) * (extra && extra.dimCaption ? 1 - extra.dimCaption(u) : 1);
+    T(cap, capX - sg * (1 - ce) * 60, s.capY ?? 360 - cap.offsetHeight / 2, 0, 0, 0, 1, capO);
+
+    // cursor
+    if (cursor) {
+      const [a, b] = [pos(s.cursor.from), pos(s.cursor.to)];
+      const m = ease(range(u, s.cursor.t0, s.cursor.t1));
+      const x = lerp(a[0], b[0], m), y = lerp(a[1], b[1], m);
+      cursor.style.left = x + 'px'; cursor.style.top = y + 'px';
+      cursor.style.opacity = range(u, .8, 1.1) * (1 - range(u, D - .9, D - .7));
+      const r = range(u, s.cursor.t1, s.cursor.t1 + .45);
+      ring.style.left = b[0] + 'px'; ring.style.top = b[1] + 'px';
+      ring.style.opacity = r > 0 && r < 1 ? 1 - r : 0; ring.style.transform = `scale(${.3 + r * 1.6})`;
+    }
+    if (extra) extra.update(u, D, sg);
+  });
+
+  // Cierre
+  {
+    const v = t - (TOTAL - OUTRO);
+    const on = ease(range(v, 0, .9));
+    ring3d.forEach((d, k) => {
+      const ang = (k / ring3d.length) * 360 + v * 22;
+      const rad = ang * Math.PI / 180;
+      const x = 640 - 210 + Math.sin(rad) * 520 * on, z = Math.cos(rad) * 520 - 700;
+      T(d, x, 120 + (1 - on) * 200, z, ang, 0, 1, v < 0 ? 0 : on * (.35 + .65 * (Math.cos(rad) + 1) / 2));
+    });
+    const tt = ease(range(v, .3, 1.2));
+    T(outroTitle, 0, 470 + (1 - tt) * 40, 0, 0, 0, .8, v < 0 ? 0 : tt);
+    const bb = ease(range(v, .8, 1.6));
+    T(badges, 0, 610 + (1 - bb) * 30, 0, 0, 0, 1, v < 0 ? 0 : bb);
+  }
+};
+
+window.seek(0);
+</script>
+</body>
+</html>
